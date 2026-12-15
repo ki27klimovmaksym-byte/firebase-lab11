@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /tasks/{task} {
+      function signedIn() {
+        return request.auth != null;
+      }
+
+      function ownsTask() {
+        return signedIn() && request.auth.uid == resource.data.ownerId;
+      }
+
+      function validTask() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['title', 'ownerId', 'createdAt', 'imageUrl', 'imagePath'])
+          && data.title is string
+          && data.title.size() > 0
+          && data.title.size() <= 100
+          && data.ownerId is string
+          && data.createdAt is timestamp
+          && ((!('imageUrl' in data) && !('imagePath' in data))
+            || (data.imageUrl is string && data.imagePath == 'task-images/' + data.ownerId + '/' + task));
+      }
+
+      allow read, delete: if ownsTask();
+      allow create: if signedIn()
+        && validTask()
+        && request.auth.uid == request.resource.data.ownerId
+        && request.resource.data.createdAt == request.time;
+      allow update: if ownsTask()
+        && validTask()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title']);
+    }
+  }
+}
